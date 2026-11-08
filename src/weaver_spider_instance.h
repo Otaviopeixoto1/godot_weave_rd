@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/object/object_id.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/rid.h"
 
@@ -41,6 +43,16 @@ private:
 	RID compositor;
 	LocalVector<Entry> entries;
 
+	// Resources of this lane for this camera.
+	HashMap<const WeaverResource *, Ref<WeaverResourceInstance>> resource_instances;
+	HashSet<const Resource *> used_resources; // Read, written or provided by the lane.
+
 	void _build();
 	void _teardown();
+
+	// Instantiates "resource_instances" declared int the WeaverSpider
+	void _make_resource_instances();
+
+	// Injects a WeaverWebNode resources into the given "p_copy" (the one actually used at runtime)
+	void _inject(const WeaverWebNode *p_description, const Ref<WeaverWebNode> &p_copy);
 };

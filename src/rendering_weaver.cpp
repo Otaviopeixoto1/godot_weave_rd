@@ -112,6 +112,10 @@ Error RenderingWeaver::set_active_web(Object *p_owner, const Ref<WeaverWeb> &p_w
 		active_web->disconnect_changed(queue_resolve);
 	}
 
+	if (active_web != p_web)
+	{
+		shared_instances.clear(); // Spider instances of the previous web keep their resource instances until they are freed.
+	}
 	active_web = p_web;
 	active_web_owner = p_web.is_valid() ? p_owner->get_instance_id() : ObjectID();
 
@@ -139,6 +143,7 @@ void RenderingWeaver::clear_active_web(Object *p_owner)
 	}
 	active_web.unref();
 	active_web_owner = ObjectID();
+	shared_instances.clear();
 
 	_queue_resolve();
 }
@@ -514,6 +519,87 @@ void RenderingWeaver::_resolve()
 	}
 
 	_sync_spider_instances(web_views);
+	_update_shared_order(web_views);
+}
+
+
+//
+// Shared resources
+//
+Ref<WeaverResourceInstance> RenderingWeaver::get_shared_instance(const Ref<WeaverSharedResource> &p_shared)
+{
+	ERR_FAIL_COND_V(p_shared.is_null(), Ref<WeaverResourceInstance>());
+	if (const SharedInstance *existing = shared_instances.getptr(p_shared.ptr()))
+	{
+		return existing->resource_instance;
+	}
+
+	SharedInstance entry;
+	entry.resource = p_shared;
+	entry.resource_instance.instantiate();
+	entry.resource_instance->name = p_shared->get_name();
+	entry.resource_instance->type = p_shared->get_kind();
+	entry.resource_instance->shared = true;
+	shared_instances.insert(p_shared.ptr(), entry);
+	return entry.resource_instance;
+}
+
+void RenderingWeaver::_update_shared_order(const TypedArray<WeaverView> &p_web_views)
+{
+	if (shared_instances.is_empty()) return;
+
+	HashMap<int, const Viewport *> viewport_of_view;
+	for (const KeyValue<ObjectID, ViewBinding> &E : view_anchors)
+	{
+		if (E.value.view < 0) continue;
+
+		const Viewport *viewport = Object::cast_to<Viewport>(ObjectDB::get_instance(E.value.viewport));
+		if (viewport != nullptr && viewport->is_inside_tree())
+			viewport_of_view[E.value.view] = viewport;
+	}
+
+	for (KeyValue<const WeaverSharedResource *, SharedInstance> &E : shared_instances)
+	{
+		int source_view = -1;
+
+		// Build a list of consumer views
+		LocalVector<int> consumer_views;
+		for (int v = 0; v < p_web_views.size(); v++)
+		{
+			const Ref<WeaverView> view = p_web_views[v];
+			if (view.is_null()) continue;
+
+			const TypedArray<WeaverSpider> spiders = view->get_weaver_spiders();
+			for (int l = 0; l < spiders.size(); l++)
+			{
+				const Ref<WeaverSpider> spider = spiders[l];
+				if (spider.is_null()) continue;
+
+				for (const Ref<WeaverSharedOutput> &output : spider->get_shared_output_list())
+				{
+					if (output.is_valid() && output->get_shared().ptr() == E.key && source_view < 0)
+						source_view = v;
+				}
+				for (const Ref<WeaverResourceBinding> &binding : spider->get_binding_list())
+				{
+					if (binding.is_valid() && binding->get_resource().ptr() == E.key && !consumer_views.has(v))
+						consumer_views.push_back(v);
+				}
+			}
+		}
+
+		bool order_valid = true;
+		const Viewport *const *source = viewport_of_view.getptr(source_view);
+		for (int v : consumer_views)
+		{
+			const Viewport *const *user = viewport_of_view.getptr(v);
+			if (source != nullptr && user != nullptr && v != source_view && !_renders_before(*source, *user))
+			{
+				order_valid = false;
+			}
+		}
+		E.value.resource_instance->validated.store(order_valid);
+	}
 }
 
 
@@ -564,6 +650,7 @@ void RenderingWeaver::_free_spider_instance(const ObjectID &p_nest)
 {
 	WeaverSpiderInstance **instance = spider_instances.getptr(p_nest);
 	if (instance == nullptr) { return; }
+
 	memdelete(*instance);
 	spider_instances.erase(p_nest);
 }
@@ -574,8 +661,7 @@ void RenderingWeaver::_free_spider_instance(const ObjectID &p_nest)
 //
 uint32_t RenderingWeaver::SamplerKeyHasher::hash(const SamplerKey &p_key)
 {
-	// Field by field: the struct has padding, so it can't be hashed as raw bytes. Floats go through
-	// hash_murmur3_one_float, which treats -0/0 and every NaN as the same value (like the comparator).
+	// Field by field: the struct has padding, so it can't be hashed as raw bytes
 	const RD::SamplerState &s = p_key.state;
 	uint32_t h = hash_murmur3_one_64(uint64_t(p_key.device));
 	h = hash_murmur3_one_32(s.mag_filter, h);

@@ -1,4 +1,5 @@
 #include "weaver_spider_instance.h"
+#include "rendering_weaver.h"
 
 #include "core/object/callable_mp.h"
 #include "scene/3d/camera_3d.h"
@@ -25,6 +26,7 @@ void WeaverSpiderInstance::_build()
 	ERR_FAIL_NULL(rs);
 
 	TypedArray<RID> effect_rids;
+	_make_resource_instances();
 	const TypedArray<Resource> nodes = spider->get_weaver_nodes();
 	for (int i = 0; i < nodes.size(); i++)
 	{
@@ -38,12 +40,14 @@ void WeaverSpiderInstance::_build()
 			continue;
 		}
 
+		// The initial versions of WeaverWebNodes are treated as a description/template that we use for creating the active runtime WeaverWebNode copies
 		const Ref<WeaverWebNode> description = node;
 		if (description.is_null()) { continue; }
 
 		// Per-camera copy: keeps the user's script, state set in setup() is never shared between cameras.
 		Entry entry;
 		entry.instance = description->duplicate();
+		_inject(description.ptr(), entry.instance);
 		entry.effect = rs->compositor_effect_create();
 		rs->call_on_render_thread(callable_mp(entry.instance.ptr(), &WeaverWebNode::setup));
 
@@ -64,13 +68,120 @@ void WeaverSpiderInstance::_build()
 	rs->camera_set_compositor(camera_rid, compositor);
 }
 
-// Runs on the render thread. The node copies are released when the bound array is, after their cleanup and the
-// freeing of what their render context owns.
+//
+// Resource Management: one WeaverResourceInstance per lane resource. The handles are injected into the WeaverWebNodes copies before their setup.
+//
+void WeaverSpiderInstance::_make_resource_instances()
+{
+	for (const Ref<WeaverResource> &resource : spider->get_resource_list())
+	{
+		if (resource.is_null()) continue;
+
+		Ref<WeaverResourceInstance> resource_instance;
+		resource_instance.instantiate();
+		resource_instance->name = resource->get_name();
+		resource_instance->type = resource->get_kind();
+		resource_instances.insert(resource.ptr(), resource_instance);
+	}
+
+	// A resource has dependents when a slot reads or writes it, or when the lane provides it to later views.
+	for (const Ref<WeaverResourceBinding> &binding : spider->get_binding_list())
+	{
+		if (binding.is_null() || binding->get_node().is_null()) continue;
+
+		LocalVector<WeaverSlotInfo> slots;
+		binding->get_node()->collect_resource_slots(slots);
+		for (const WeaverSlotInfo &slot : slots)
+		{
+			if (slot.name == binding->get_slot() && slot.access != WeaverResourceHandle::ACCESS_CREATE)
+			{
+				used_resources.insert(binding->get_resource().ptr());
+			}
+		}
+	}
+	for (const Ref<WeaverSharedOutput> &output : spider->get_shared_output_list())
+	{
+		if (output.is_valid()) used_resources.insert(output->get_resource().ptr());
+	}
+}
+
+void WeaverSpiderInstance::_inject(const WeaverWebNode *p_description, const Ref<WeaverWebNode> &p_copy)
+{
+	RenderingWeaver *weaver = RenderingWeaver::get_singleton();
+
+	LocalVector<WeaverSlotInfo> slots;
+	p_copy->collect_resource_slots(slots); // On the copy: native slots point at its own members.
+	for (const WeaverSlotInfo &slot : slots)
+	{
+		const Ref<WeaverResourceBinding> binding = spider->find_binding(p_description, slot.name);
+		Ref<WeaverResourceInstance> resource_instance;
+		WeaverResourceHandle::Type type;
+		if (binding.is_valid() && binding->get_resource_type(type) && type == slot.type)
+		{
+			if (const WeaverResource *local = Object::cast_to<WeaverResource>(binding->get_resource().ptr()))
+			{
+				if (const Ref<WeaverResourceInstance>* found = resource_instances.getptr(local))
+				{
+					resource_instance = *found;
+				}
+			}
+			else if (slot.access != WeaverResourceHandle::ACCESS_CREATE && weaver != nullptr)
+			{
+				resource_instance = weaver->get_shared_instance(binding->get_resource());
+			}
+		}
+
+		if (resource_instance.is_null() && slot.access == WeaverResourceHandle::ACCESS_CREATE)
+		{
+			// Unbound create slot: the node can still publish but nothing reads it.
+			resource_instance.instantiate();
+			resource_instance->name = slot.name;
+			resource_instance->type = slot.type;
+		}
+		if (resource_instance.is_null())
+		{
+			p_copy->_mark_slot_unbound(slot);
+			continue;
+		}
+
+		// The handle class of the slot (collect_resource_slots() only lists instantiable handle classes). Whatever ClassDB
+		// returns is owned right away and freed if it isn't a handle. This should avoid any leaking...
+		Object *object = ClassDB::instantiate(slot.handle_class);
+		Ref<WeaverResourceHandle> handle = Object::cast_to<WeaverResourceHandle>(object);
+		if (handle.is_null())
+		{
+			if (object != nullptr) memdelete(object);
+			ERR_PRINT(vformat("%s: The slot \"%s\" has the handle class %s, which can't be created. It will be left unbound.", p_copy->get_display_name(), slot.name, slot.handle_class));
+			p_copy->_mark_slot_unbound(slot);
+			continue;
+		}
+
+		handle->_set_resource_instance(resource_instance, slot.name);
+		const bool has_dependents = binding.is_valid() && used_resources.has(binding->get_resource().ptr());
+		p_copy->_inject_slot(slot, handle, has_dependents);
+	}
+
+	// Every copy of the lane points the shared resources it provides at its resource instances while it is active/rendering.
+	if (weaver != nullptr)
+	{
+		for (const Ref<WeaverSharedOutput> &output : spider->get_shared_output_list())
+		{
+			if (output.is_null() || output->get_shared().is_null()) continue;
+
+			const Ref<WeaverResourceInstance> *local = resource_instances.getptr(output->get_resource().ptr());
+			if (local != nullptr) p_copy->_add_shared_alias(weaver->get_shared_instance(output->get_shared()), *local);
+		}
+	}
+}
+
+// Runs on the render thread. The WeaverWebNode copies are released when the bound array is, after their cleanup and the
+// freeing of what their WeaverRenderContext owns.
 static void _cleanup_nodes(const Array &p_instances) {
 	for (int i = 0; i < p_instances.size(); i++) {
 		Ref<WeaverWebNode> instance = p_instances[i];
 		instance->cleanup();
 		instance->free_render_context();
+		instance->_clear_slots();
 	}
 }
 

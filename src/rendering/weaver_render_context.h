@@ -28,6 +28,7 @@ public:
 
 	// Defaults to RenderingServer.get_rendering_device(). 
 	RenderingDevice *get_device() const;
+
 	// Sets the current RenderingDevice (only be changed while nothing is owned)
 	void set_device(RenderingDevice *p_device);
 

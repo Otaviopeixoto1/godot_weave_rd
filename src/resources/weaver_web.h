@@ -1,6 +1,7 @@
 #pragma once
 
 #include "weaver_view.h"
+#include "weaver_resource.h"
 
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
@@ -22,28 +23,25 @@ public:
 	void set_weaver_views(const TypedArray<WeaverView> &p_weaver_compositors);
 	TypedArray<WeaverView> get_weaver_views() const;
 
-	// Checks the description for problems that would stop it from binding to a scene.
-	// Returns an Array of Dictionary { "severity": "error"|"warning", "message": String, "view": int, "lane": int } (-1 when not specific). "lane" is the WeaverSpider index in the view.
+	void set_shared_resources(const TypedArray<WeaverSharedResource> &p_shared_resources);
+	TypedArray<WeaverSharedResource> get_shared_resources() const;
+	const LocalVector<Ref<WeaverSharedResource>> &get_shared_resource_list() const { return shared_resources; }
+	const LocalVector<Ref<WeaverView>> &get_view_list() const { return weaver_views; }
+
+	// Checks the description for problems that would stop it from binding to a scene and the resource bindings of every
+	// frame path (see the resource checks at the top of weaver_web.cpp).
+	// Returns an Array of Dictionary containing: { "severity": "error"|"warning", "message": String, "view": int, "lane": int } (-1 when not specific).
+	// "lane" is the WeaverSpider index in the view.
+	// Resource issues also have "node" (index in the lane's weaver_nodes, -1 when not specific), "slot" (StringName) and
+	// "path" (a PackedInt32Array: the lane of each view, empty when the issue doesn't depend on the frame path).
 	Array validate() const;
 
+	// The version every bound slot sees on one frame path (p_path: one lane index per view, -1 for a view with no lane).
+	// Array of Dictionary { view, lane, node, slot, resource, shared: bool, access, version_in, version_out }.
+	// version_in is the version the slot reads (0 for a create), version_out the one it leaves.
+	Array get_resource_versions(const PackedInt32Array &p_path) const;
+
 private:
-	// APPROACH: BUILD THE WEB, CHECK THE SCENE:
-	// All we need is to inject the WeaverWebCompositors into cameras (and WorldEnvironment)
-	// We must make the web independent of scene tree. Each WeaverSpinner will be added as child to Camera3D. Each will hold a reference to the WeaverWeb
-	// EACH CAMERA SUBSCRIBES TO THE WEB USING AN ID/PORT. We can then do this subscription USING THE RenderingWeaver (SERVER) for checking for the port
-	// THE Web will abstract viewports as well. Each camera can be subscribed to a single viewport in the web and during runtime we can check which viewports are used in the scene
-	// ---> We can also make a custom Viewport-related node that also subscribes to the web through am ID/PORT and then we check validity
-	// ---> For the user, knowing which camera is which will be very important so we ABSOLUTELY NEED TO HOLD CAMERA REFERENCES (in the scene these will correspond to WeaverSpinners)
-	//
-	//
-	// - THIS IS A GOOD APPROACH SINCE THE WEB BECOMES THE REAL SOURCE OF TRUTH (The scene is just the runtime component that gets validated)
-	// - Each WeaverSpinner will subscribe a camera to a WeaverViewport through a Port.
-	// -But we ALSO NEED TO IDENTIFY THE VIEWPORT THAT THE CAMERA REGISTERS TO. Each viewpoort on the web will have its set of ports
-	//  First we can check if the viewport is the root one. The root viewport gets special treatment on the web (its the default one that will be pre-generated)
-	//  THEN IF NOT THE ROOT WE CHECK IF ITS A WeaverVieport and THROUGH ITS OWNED RESOURCE WE IDENTIFY WHICH PORTS ARE AVAILABLE
 	LocalVector<Ref<WeaverView>> weaver_views; // One WeaverView per viewport... The default one is ALWAYS at element 0...
-
-
-	// A Weaver view should be initialized first, then its web should be initialized !
-
+	LocalVector<Ref<WeaverSharedResource>> shared_resources;
 };

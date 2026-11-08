@@ -8,6 +8,7 @@
 #include "servers/rendering/rendering_device.h"
 
 #include "resources/weaver_web.h"
+#include "rendering/weaver_resource_handle.h"
 #include "resources/weaver_slot.h"
 
 class Node;
@@ -70,10 +71,14 @@ public:
 
 	const HashMap<ObjectID, CameraBinding> &get_camera_bindings() const { return camera_nests; }
 
+
+	// Returns The runtime WeaverResourceInstance of a shared resource in the active web. An instance is created on first use. 
+	// WeaverSpiderInstances bind their handles to it and it resolves to the provider instance of whichever source lane modified it last.
+	Ref<WeaverResourceInstance> get_shared_instance(const Ref<WeaverSharedResource> &p_shared);
+
 	// Samplers shared by every WeaverRenderContext, one per distinct state per RenderingDevice. They are refcounted:
-	// acquire_sampler() adds a reference and release_sampler() drops one. The last release frees the sampler on its device,
-	// so every reference to a sampler must be released before its device is freed.
-	// Call them where the device is used (the render thread for the main device).
+	// acquire_sampler() adds a reference and release_sampler() drops one. The last release frees the sampler on its device. Every reference
+	// to a sampler must be released before its device is freed. Call them where the device is used (the render thread for the main device).
 	RID acquire_sampler(RenderingDevice *p_device, const RD::SamplerState &p_state);
 	void release_sampler(const RID &p_sampler);
 
@@ -117,10 +122,21 @@ private:
 	HashMap<RID, SamplerKey> sampler_keys; // Reverse lookup for release_sampler().
 	Mutex samplers_mutex;
 
+	// Runtime Shared resources
+	struct SharedInstance {
+		Ref<WeaverSharedResource> resource; // hete to Keep the key alive for the "shared_instances" map.
+		Ref<WeaverResourceInstance> resource_instance;
+	};
+	HashMap<const WeaverSharedResource *, SharedInstance> shared_instances;
+
+	// Validates the ordering of shared resource instance usages.
+	// A shared resource is only usable when the viewport of its source view renders before the viewports of the views using it.
+	// The scene decides the render order, so this is checked here and read by the nodes before they render.
+	void _update_shared_order(const TypedArray<WeaverView> &p_web_views);
+
 	void _queue_resolve();
 	void _flush();
 	void _resolve();
-
 
 	void _sync_spider_instances(const TypedArray<WeaverView> &p_web_views);
 	void _free_spider_instance(const ObjectID &p_nest);
