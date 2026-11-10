@@ -52,15 +52,7 @@ void initialize_godot_weave_rd_module(ModuleInitializationLevel p_level)
 		ClassDB::register_class<WeaverSpecialization>();
 		ClassDB::register_class<WeaverShader>();
 
-		ClassDB::register_abstract_class<WeaverResourceHandle>();
-		ClassDB::register_abstract_class<WeaverBufferHandle>();
-		ClassDB::register_abstract_class<WeaverImageHandle>();
-		ClassDB::register_class<WeaverBufferRead>();
-		ClassDB::register_class<WeaverBufferWrite>();
-		ClassDB::register_class<WeaverBufferCreate>();
-		ClassDB::register_class<WeaverImageRead>();
-		ClassDB::register_class<WeaverImageWrite>();
-		ClassDB::register_class<WeaverImageCreate>();
+		WeaverResourceHandle::register_handle_classes(); // The handle bases and every slot type.
 		ClassDB::register_class<WeaverResource>();
 		ClassDB::register_class<WeaverSharedResource>();
 		ClassDB::register_class<WeaverResourceBinding>();

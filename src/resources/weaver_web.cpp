@@ -68,9 +68,10 @@ static String _resource_name(const Resource *p_resource)
 	return p_resource->get_name().is_empty() ? String("<unnamed>") : p_resource->get_name();
 }
 
-static String _kind_phrase(WeaverResourceHandle::Type p_kind)
+// "a buffer", "an image list"...
+static String _kind_phrase(WeaverResourceHandle::Type p_type, WeaverResourceHandle::Shape p_shape)
 {
-	return p_kind == WeaverResourceHandle::TYPE_BUFFER ? "a buffer" : "an image";
+	return (p_type == WeaverResourceHandle::TYPE_BUFFER ? "a " : "an ") + WeaverResourceHandle::type_name(p_type, p_shape);
 }
 
 static String _lane_label(const LaneData &p_lane)
@@ -97,8 +98,8 @@ static String _newest(const State &p_state, bool p_shared)
 	return vformat("%s wrote over it (v%d), so that version is gone", p_state.producer->get_display_name(), p_state.version);
 }
 
-static void _issue(Context &p_ctx, const String &p_severity, const String &p_message, int p_view, int p_lane, int p_node = -1,
-		const StringName &p_slot = StringName(), const PackedInt32Array &p_path = PackedInt32Array())
+// Adds an issue into the Context. These are used by UI and runtime error messages
+static void _issue(Context &p_ctx, const String &p_severity, const String &p_message, int p_view, int p_lane, int p_node = -1, const StringName &p_slot = StringName(), const PackedInt32Array &p_path = PackedInt32Array())
 {
 	if (p_ctx.issues == nullptr) return;
 
@@ -205,11 +206,12 @@ static const WeaverSlotInfo *_find_slot(const NodeEntry &p_entry, const StringNa
 	return nullptr;
 }
 
-// A binding that passed the static checks (bound resource of the right kind, in this lane or in the web).
+// A binding that passed the static checks (bound resource of the right type and shape, in this lane or in the web).
 static bool _usable(const LaneData &p_lane, const Context &p_ctx, const Ref<WeaverResourceBinding> &p_binding, const WeaverSlotInfo &p_slot)
 {
-	WeaverResourceHandle::Type kind;
-	if (p_binding.is_null() || !p_binding->get_resource_type(kind) || kind != p_slot.type) return false;
+	WeaverResourceHandle::Type type;
+	WeaverResourceHandle::Shape shape;
+	if (p_binding.is_null() || !p_binding->get_resource_type(type, shape) || type != p_slot.type || shape != p_slot.shape) return false;
 
 	const Resource *resource = p_binding->get_resource().ptr();
 	if (const WeaverResource *local = Object::cast_to<WeaverResource>(resource))
@@ -278,15 +280,16 @@ static void _check_lane(Context &p_ctx, const LaneData &p_lane)
 		bound.insert(key);
 
 		const Resource *resource = binding->get_resource().ptr();
-		WeaverResourceHandle::Type kind;
-		if (!binding->get_resource_type(kind))
+		WeaverResourceHandle::Type type;
+		WeaverResourceHandle::Shape shape;
+		if (!binding->get_resource_type(type, shape))
 		{
 			_issue(p_ctx, "error", vformat("%s is bound to no resource.", where), v, l, entry->index, slot->name);
 			continue;
 		}
-		if (kind != slot->type)
+		if (type != slot->type || shape != slot->shape)
 		{
-			_issue(p_ctx, "error", vformat("%s is %s slot, but %s is %s.", where, _kind_phrase(slot->type), _resource_name(resource), _kind_phrase(kind)), v, l, entry->index, slot->name);
+			_issue(p_ctx, "error", vformat("%s is %s slot, but %s is %s.", where, _kind_phrase(slot->type, slot->shape), _resource_name(resource), _kind_phrase(type, shape)), v, l, entry->index, slot->name);
 			continue;
 		}
 
@@ -377,10 +380,10 @@ static void _check_lane(Context &p_ctx, const LaneData &p_lane)
 		}
 
 		provided.insert(shared);
-		if (local->get_kind() != shared->get_kind())
+		if (local->get_kind() != shared->get_kind() || local->get_shape() != shared->get_shape())
 		{
-			_issue(p_ctx, "error", vformat("%s provides %s (%s) to the shared resource %s (%s).", label, _resource_name(local), _kind_phrase(local->get_kind()),
-					_resource_name(shared), _kind_phrase(shared->get_kind())), v, l);
+			_issue(p_ctx, "error", vformat(
+				"%s provides %s (%s) to the shared resource %s (%s).", label, _resource_name(local), _kind_phrase(local->get_kind(), local->get_shape()), _resource_name(shared), _kind_phrase(shared->get_kind(), shared->get_shape())), v, l);
 		}
 		uses[local]++;
 	}

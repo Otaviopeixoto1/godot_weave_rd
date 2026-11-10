@@ -19,7 +19,8 @@ struct WeaverSlotInfo
 	StringName name;
 	WeaverResourceHandle::Access access = WeaverResourceHandle::ACCESS_READ;
 	WeaverResourceHandle::Type type = WeaverResourceHandle::TYPE_BUFFER;
-	StringName handle_class; // WeaverBufferRead, WeaverImageCreate...
+	WeaverResourceHandle::Shape shape = WeaverResourceHandle::SHAPE_SINGLE;
+	StringName handle_class; // WeaverBufferRead, WeaverImageListCreate...
 
 	//
 	// Native slots:
@@ -52,6 +53,7 @@ public:
 		info.name = p_name;
 		info.access = T::SLOT_ACCESS;
 		info.type = T::SLOT_TYPE;
+		info.shape = T::SLOT_SHAPE;
 		info.handle_class = T::get_class_static();
 		info.member = p_member;
 		info.assign = [](void *p_target, const Ref<WeaverResourceHandle> &p_handle) { *static_cast<Ref<T> *>(p_target) = p_handle; };
@@ -77,7 +79,7 @@ public:
 // -C++: override the protected _render_native, _setup_native, _cleanup_native.
 // When a script or extension overrides a hook, the native implementation is NOT CALLED for that hook.
 //
-// Resource Slots: every script member typed with a Weaver{Buffer,Image}{Read,Write,Create} handle is a slot
+// Resource Slots: every script member typed with a Weaver{Buffer,Image}[List]{Read,Write,Create} handle is a slot
 // named after a member (only in GDScript. In c++ these have to be manually declared with _declare_slots_native).
 // The runtime injects a handle into each slot. read handle.rid during _render() (never cache RIDs !!!)
 //

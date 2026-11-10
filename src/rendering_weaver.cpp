@@ -539,6 +539,7 @@ Ref<WeaverResourceInstance> RenderingWeaver::get_shared_instance(const Ref<Weave
 	entry.resource_instance.instantiate();
 	entry.resource_instance->name = p_shared->get_name();
 	entry.resource_instance->type = p_shared->get_kind();
+	entry.resource_instance->shape = p_shared->get_shape();
 	entry.resource_instance->shared = true;
 	shared_instances.insert(p_shared.ptr(), entry);
 	return entry.resource_instance;

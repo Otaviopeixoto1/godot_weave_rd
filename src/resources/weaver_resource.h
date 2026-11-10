@@ -11,6 +11,7 @@ class WeaverWebNode;
 // reach other nodes through injected handles (see rendering/weaver_resource_handle.h).
 //
 // - WeaverResource: the user-side Resource object. Represents a local resource of one lane (stored at WeaverSpider.resources).
+//   Its kind (buffer or image) and shape (single or list) must match the slots it is bound to.
 // - WeaverSharedResource: a resource shared between views (stored at WeaverWeb.shared_resources). The lanes of one view provide
 //   it (see WeaverSharedOutput) and any later view can read or write it. It has no state of its own.
 // - WeaverResourceBinding: binds a slot of a node to a resource. `after` is the node whose write the slot expects to see
@@ -25,11 +26,16 @@ public:
 	void set_kind(WeaverResourceHandle::Type p_kind);
 	WeaverResourceHandle::Type get_kind() const { return kind; }
 
+	// Single (one buffer or image) or list (any number of them).
+	void set_shape(WeaverResourceHandle::Shape p_shape);
+	WeaverResourceHandle::Shape get_shape() const { return shape; }
+
 protected:
 	static void _bind_methods();
 
 private:
 	WeaverResourceHandle::Type kind = WeaverResourceHandle::TYPE_BUFFER;
+	WeaverResourceHandle::Shape shape = WeaverResourceHandle::SHAPE_SINGLE;
 };
 
 
@@ -41,11 +47,16 @@ public:
 	void set_kind(WeaverResourceHandle::Type p_kind);
 	WeaverResourceHandle::Type get_kind() const { return kind; }
 
+	// Single (one buffer or image) or list (any number of them).
+	void set_shape(WeaverResourceHandle::Shape p_shape);
+	WeaverResourceHandle::Shape get_shape() const { return shape; }
+
 protected:
 	static void _bind_methods();
 
 private:
 	WeaverResourceHandle::Type kind = WeaverResourceHandle::TYPE_BUFFER;
+	WeaverResourceHandle::Shape shape = WeaverResourceHandle::SHAPE_SINGLE;
 };
 
 
@@ -67,8 +78,8 @@ public:
 	void set_after(const Ref<WeaverWebNode> &p_after);
 	Ref<WeaverWebNode> get_after() const;
 
-	// Assings the Type of the bound resource to "r_type", false when it is neither a WeaverResource nor a WeaverSharedResource.
-	bool get_resource_type(WeaverResourceHandle::Type &r_type) const;
+	// Assigns the type and shape of the bound resource, false when it is neither a WeaverResource nor a WeaverSharedResource.
+	bool get_resource_type(WeaverResourceHandle::Type &r_type, WeaverResourceHandle::Shape &r_shape) const;
 
 protected:
 	static void _bind_methods();

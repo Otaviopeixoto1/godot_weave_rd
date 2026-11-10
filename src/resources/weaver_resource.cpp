@@ -5,6 +5,7 @@
 
 
 static const char *KIND_HINT = "Buffer,Image";
+static const char *SHAPE_HINT = "Single,List";
 
 
 void WeaverResource::set_kind(WeaverResourceHandle::Type p_kind)
@@ -18,6 +19,16 @@ void WeaverResource::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_kind", "kind"), &WeaverResource::set_kind);
 	ClassDB::bind_method(D_METHOD("get_kind"), &WeaverResource::get_kind);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "kind", PROPERTY_HINT_ENUM, KIND_HINT), "set_kind", "get_kind");
+
+	ClassDB::bind_method(D_METHOD("set_shape", "shape"), &WeaverResource::set_shape);
+	ClassDB::bind_method(D_METHOD("get_shape"), &WeaverResource::get_shape);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "shape", PROPERTY_HINT_ENUM, SHAPE_HINT), "set_shape", "get_shape");
+}
+
+void WeaverResource::set_shape(WeaverResourceHandle::Shape p_shape)
+{
+	shape = p_shape;
+	emit_changed();
 }
 
 
@@ -32,6 +43,16 @@ void WeaverSharedResource::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_kind", "kind"), &WeaverSharedResource::set_kind);
 	ClassDB::bind_method(D_METHOD("get_kind"), &WeaverSharedResource::get_kind);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "kind", PROPERTY_HINT_ENUM, KIND_HINT), "set_kind", "get_kind");
+
+	ClassDB::bind_method(D_METHOD("set_shape", "shape"), &WeaverSharedResource::set_shape);
+	ClassDB::bind_method(D_METHOD("get_shape"), &WeaverSharedResource::get_shape);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "shape", PROPERTY_HINT_ENUM, SHAPE_HINT), "set_shape", "get_shape");
+}
+
+void WeaverSharedResource::set_shape(WeaverResourceHandle::Shape p_shape)
+{
+	shape = p_shape;
+	emit_changed();
 }
 
 
@@ -71,16 +92,18 @@ Ref<WeaverWebNode> WeaverResourceBinding::get_after() const
 	return after;
 }
 
-bool WeaverResourceBinding::get_resource_type(WeaverResourceHandle::Type &r_type) const
+bool WeaverResourceBinding::get_resource_type(WeaverResourceHandle::Type &r_type, WeaverResourceHandle::Shape &r_shape) const
 {
 	if (const WeaverResource *local = Object::cast_to<WeaverResource>(resource.ptr()))
 	{
 		r_type = local->get_kind();
+		r_shape = local->get_shape();
 		return true;
 	}
 	if (const WeaverSharedResource *shared = Object::cast_to<WeaverSharedResource>(resource.ptr()))
 	{
 		r_type = shared->get_kind();
+		r_shape = shared->get_shape();
 		return true;
 	}
 	return false;

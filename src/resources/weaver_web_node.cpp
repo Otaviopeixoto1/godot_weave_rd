@@ -169,10 +169,9 @@ void WeaverWebNode::collect_resource_slots(LocalVector<WeaverSlotInfo> &r_slots,
 		}
 
 		WeaverSlotInfo slot;
-		if (!WeaverResourceHandle::slot_type_of(property.class_name, slot.access, slot.type)) {
+		if (!WeaverResourceHandle::slot_type_of(property.class_name, slot.access, slot.type, slot.shape)) {
 			if (ClassDB::is_parent_class(property.class_name, "WeaverResourceHandle") && r_errors) {
-				r_errors->push_back(vformat("%s: the member \"%s\" is typed %s, which can't be a slot. Use Weaver{Buffer,Image}{Read,Write,Create}.",
-						get_display_name(), property.name, property.class_name));
+				r_errors->push_back(vformat("%s: the member \"%s\" is typed %s, which can't be a slot. Use Weaver{Buffer,Image}[List]{Read,Write,Create}.", get_display_name(), property.name, property.class_name));
 			}
 			continue;
 		}
@@ -198,6 +197,7 @@ TypedArray<Dictionary> WeaverWebNode::get_resource_slots() const {
 		entry["name"] = slot.name;
 		entry["access"] = slot.access;
 		entry["type"] = slot.type;
+		entry["shape"] = slot.shape;
 		entry["handle_class"] = slot.handle_class;
 		result.push_back(entry);
 	}
@@ -243,9 +243,9 @@ void WeaverWebNode::_clear_slots() {
 	// What this node created is freed with its render context: the handles bound to it must not see the RIDs anymore.
 	for (const KeyValue<StringName, Ref<WeaverResourceHandle>> &E : slot_handles) {
 		const Ref<WeaverResourceInstance> &resource_instance = E.value->_get_resource_instance();
-		if (resource_instance.is_valid() && !input_slots.has(E.key)) { // A create slot.
-			resource_instance->published = false;
-			resource_instance->rid = RID();
+		if (resource_instance.is_valid() && !input_slots.has(E.key)) {
+			// A create slot.
+			resource_instance->clear();
 		}
 	}
 	slot_handles.clear();

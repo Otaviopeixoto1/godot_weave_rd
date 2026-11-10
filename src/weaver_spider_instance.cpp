@@ -81,6 +81,7 @@ void WeaverSpiderInstance::_make_resource_instances()
 		resource_instance.instantiate();
 		resource_instance->name = resource->get_name();
 		resource_instance->type = resource->get_kind();
+		resource_instance->shape = resource->get_shape();
 		resource_instances.insert(resource.ptr(), resource_instance);
 	}
 
@@ -116,7 +117,8 @@ void WeaverSpiderInstance::_inject(const WeaverWebNode *p_description, const Ref
 		const Ref<WeaverResourceBinding> binding = spider->find_binding(p_description, slot.name);
 		Ref<WeaverResourceInstance> resource_instance;
 		WeaverResourceHandle::Type type;
-		if (binding.is_valid() && binding->get_resource_type(type) && type == slot.type)
+		WeaverResourceHandle::Shape shape;
+		if (binding.is_valid() && binding->get_resource_type(type, shape) && type == slot.type && shape == slot.shape)
 		{
 			if (const WeaverResource *local = Object::cast_to<WeaverResource>(binding->get_resource().ptr()))
 			{
@@ -137,6 +139,7 @@ void WeaverSpiderInstance::_inject(const WeaverWebNode *p_description, const Ref
 			resource_instance.instantiate();
 			resource_instance->name = slot.name;
 			resource_instance->type = slot.type;
+			resource_instance->shape = slot.shape;
 		}
 		if (resource_instance.is_null())
 		{
