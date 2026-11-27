@@ -18,6 +18,9 @@
 // A resource has a type (buffer or image) and a shape: a single resource holds exactly one element, a list resource holds any number of them.
 // List resources are published together and versioned as a single resource
 //
+// Create slots publish() what their node made and can unpublish() it. Freed resources should be unpublished before
+// thre resource becomes invalid or on any frame they can't be provided.
+//
 
 
 // One buffer or image belonging to a WeaverResourceInstance.
@@ -114,10 +117,15 @@ protected:
 	int64_t _count() const;
 	TypedArray<RID> _rids() const;
 
-	// For the create handles: replaces the published elements.
+	// For the create handles: replaces the published elements, or drops them (no-op when not injected or not published).
 	Error _publish(LocalVector<WeaverResourceElement> &p_elements);
+	void _unpublish();
+	bool _is_published() const;
 	static Error _buffer_element(const RID &p_rid, uint64_t p_size, int64_t p_length, WeaverResourceElement &r_element);
-	static Error _image_element(const RID &p_rid, WeaverResourceElement &r_element);
+
+	// when "p_format" is set to RD::DATA_FORMAT_MAX we read the format from the texture. This allows for reporting correct formats for views
+	// made with texture_create_shared(), which RenderingDevice reports with the original source texture format.
+	static Error _image_element(const RID &p_rid, RD::DataFormat p_format, WeaverResourceElement &r_element);
 
 	Ref<WeaverResourceInstance> resource_instance;
 	StringName slot_name;
@@ -206,7 +214,8 @@ public:
 	// "p_size" is its size in bytes while "p_length" is a user defined length (how many elements the buffer has)
 	// Publishing doesn't transfer ownership, it only shares the resources with other nodes.
 	Error publish(const RID &p_rid, uint64_t p_size, int64_t p_length = -1);
-	bool is_published() const;
+	void unpublish() { _unpublish(); }
+	bool is_published() const { return _is_published(); }
 
 protected:
 	static void _bind_methods();
@@ -219,8 +228,10 @@ class WeaverImagePublisher : public WeaverImageHandle
 
 public:
 	// Publishes a created image to be used by other nodes in the web. Its size, format, layers and mipmaps are read from the texture.
-	Error publish(const RID &p_rid);
-	bool is_published() const;
+	// "p_formats" overrides the formats readers see. Defaults to the format with which the texture was created
+	Error publish(const RID &p_rid, RD::DataFormat p_format = RD::DATA_FORMAT_MAX);
+	void unpublish() { _unpublish(); }
+	bool is_published() const { return _is_published(); }
 
 protected:
 	static void _bind_methods();
@@ -233,9 +244,10 @@ class WeaverBufferListPublisher : public WeaverBufferListHandle
 
 public:
 	// Publishes a list of buffers, replacing the previous list (the count may change).
-	// "p_sizes" has one size in bytes per buffer. "p_lengths" is empty or has one length per buffer.
+	// "p_sizes" has one size in bytes per buffer. "p_lengths" muse either be empty or have one length per buffer.
 	Error publish(const TypedArray<RID> &p_rids, const PackedInt64Array &p_sizes, const PackedInt64Array &p_lengths = PackedInt64Array());
-	bool is_published() const;
+	void unpublish() { _unpublish(); }
+	bool is_published() const { return _is_published(); }
 
 protected:
 	static void _bind_methods();
@@ -248,8 +260,10 @@ class WeaverImageListPublisher : public WeaverImageListHandle
 
 public:
 	// Publishes a list of images, replacing the previous list (the count may change).
-	Error publish(const TypedArray<RID> &p_rids);
-	bool is_published() const;
+	// "p_formats" overrides the formats readers see. An empty array means that the texture keeps its format with which it was created
+	Error publish(const TypedArray<RID> &p_rids, const PackedInt32Array &p_formats = PackedInt32Array());
+	void unpublish() { _unpublish(); }
+	bool is_published() const { return _is_published(); }
 
 protected:
 	static void _bind_methods();

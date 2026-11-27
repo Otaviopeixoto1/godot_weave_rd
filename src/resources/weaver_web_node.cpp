@@ -83,6 +83,12 @@ void WeaverWebNode::render(int p_stage, const RenderData *p_render_data) {
 	if (!GDVIRTUAL_CALL(_render, p_stage, p_render_data)) {
 		_render_native(p_stage, p_render_data);
 	}
+
+	// Creators may publish in their setup or render methods. Here we report what was never published after the first render.
+	if (first_render) {
+		first_render = false;
+		_report_unpublished_creates();
+	}
 }
 
 void WeaverWebNode::setup() {
@@ -267,24 +273,26 @@ void WeaverWebNode::_report_once(const String &p_message, bool p_error) {
 	}
 }
 
-// Render thread. False (with one message per problem) when an input is not available: the node is skipped this frame.
+// Render thread, after the first render that ran the node's hook: one message per create slot it hasn't published, in
+// its setup or in that render. An error when other nodes read the slot (they are skipped), a warning otherwise.
+void WeaverWebNode::_report_unpublished_creates() {
+	for (const KeyValue<StringName, Ref<WeaverResourceHandle>> &E : slot_handles) {
+		const Ref<WeaverResourceInstance> &resource_instance = E.value->_get_resource_instance();
+		if (input_slots.has(E.key) || resource_instance->published) continue;
+
+		if (creates_with_dependents.has(E.key)) {
+			_report_once(vformat("%s never published its create slot \"%s\" (resource %s): the nodes using it are skipped.", get_display_name(), E.key, resource_instance->name), true);
+		} else {
+			_report_once(vformat("%s never published its create slot \"%s\".", get_display_name(), E.key), false);
+		}
+	}
+}
+
+// Called on the render thread before the hook. Returns false (with one message per problem) when an input is not available: the node is
+// skipped this frame. Create slots are checked after the first render instead.
 bool WeaverWebNode::_check_slots() {
 	if (slot_handles.is_empty() && unbound_slots.is_empty()) {
 		return true;
-	}
-
-	if (first_render) {
-		first_render = false;
-		for (const KeyValue<StringName, Ref<WeaverResourceHandle>> &E : slot_handles) {
-			const Ref<WeaverResourceInstance> &resource_instance = E.value->_get_resource_instance();
-			if (input_slots.has(E.key) || resource_instance->published) continue;
-
-			if (creates_with_dependents.has(E.key)) {
-				_report_once(vformat("%s never published its create slot \"%s\" (resource %s): the nodes using it are skipped.", get_display_name(), E.key, resource_instance->name), true);
-			} else {
-				_report_once(vformat("%s never published its create slot \"%s\".", get_display_name(), E.key), false);
-			}
-		}
 	}
 
 	bool ready = true;
@@ -300,7 +308,7 @@ bool WeaverWebNode::_check_slots() {
 			ready = false;
 		} else if (!handle->is_valid()) {
 			_report_once(vformat("%s is skipped: the resource %s of its slot \"%s\" is not available (%s).", get_display_name(), resource_instance->name, slot_name,
-					resource_instance->shared ? "no lane of its source view rendered it yet" : "its creator has not published it"), true);
+					resource_instance->shared ? "no lane of its source view has published it" : "its creator has not published it"), true);
 			ready = false;
 		}
 	}

@@ -301,6 +301,19 @@ Error WeaverResourceHandle::_publish(LocalVector<WeaverResourceElement> &p_eleme
 	return OK;
 }
 
+void WeaverResourceHandle::_unpublish()
+{
+	if (resource_instance.is_valid())
+	{
+		resource_instance->clear();
+	}
+}
+
+bool WeaverResourceHandle::_is_published() const
+{
+	return resource_instance.is_valid() && resource_instance->published;
+}
+
 Error WeaverResourceHandle::_buffer_element(const RID &p_rid, uint64_t p_size, int64_t p_length, WeaverResourceElement &r_element)
 {
 	ERR_FAIL_COND_V_MSG(!p_rid.is_valid(), ERR_INVALID_PARAMETER, "publish() needs valid buffer RIDs.");
@@ -312,8 +325,9 @@ Error WeaverResourceHandle::_buffer_element(const RID &p_rid, uint64_t p_size, i
 	return OK;
 }
 
-Error WeaverResourceHandle::_image_element(const RID &p_rid, WeaverResourceElement &r_element)
+Error WeaverResourceHandle::_image_element(const RID &p_rid, RD::DataFormat p_format, WeaverResourceElement &r_element)
 {
+	ERR_FAIL_COND_V_MSG(int(p_format) < 0 || p_format > RD::DATA_FORMAT_MAX, ERR_INVALID_PARAMETER, vformat("publish(): %d is not a RenderingDevice.DataFormat (use DATA_FORMAT_MAX for the texture's own format).", int(p_format)));
 	RenderingDevice *rd = RenderingServer::get_singleton()->get_rendering_device();
 	ERR_FAIL_NULL_V(rd, ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V_MSG(!rd->texture_is_valid(p_rid), ERR_INVALID_PARAMETER, "publish() needs valid texture RIDs.");
@@ -321,7 +335,7 @@ Error WeaverResourceHandle::_image_element(const RID &p_rid, WeaverResourceEleme
 	const RD::TextureFormat format = rd->texture_get_format(p_rid);
 	r_element.rid = p_rid;
 	r_element.extent = Vector3i(format.width, format.height, format.depth);
-	r_element.format = format.format;
+	r_element.format = p_format != RD::DATA_FORMAT_MAX ? p_format : format.format;
 	r_element.layers = format.array_layers;
 	r_element.mipmaps = format.mipmaps;
 	return OK;
@@ -336,34 +350,26 @@ Error WeaverBufferPublisher::publish(const RID &p_rid, uint64_t p_size, int64_t 
 	return _publish(elements);
 }
 
-bool WeaverBufferPublisher::is_published() const
-{
-	return resource_instance.is_valid() && resource_instance->published;
-}
-
 void WeaverBufferPublisher::_bind_methods()
 {
 	ClassDB::bind_method(D_METHOD("publish", "rid", "size", "length"), &WeaverBufferPublisher::publish, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("unpublish"), &WeaverBufferPublisher::unpublish);
 	ClassDB::bind_method(D_METHOD("is_published"), &WeaverBufferPublisher::is_published);
 }
 
-Error WeaverImagePublisher::publish(const RID &p_rid)
+Error WeaverImagePublisher::publish(const RID &p_rid, RD::DataFormat p_format)
 {
 	LocalVector<WeaverResourceElement> elements;
 	elements.resize(1);
-	const Error err = _image_element(p_rid, elements[0]);
+	const Error err = _image_element(p_rid, p_format, elements[0]);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("%s: the image was not published.", slot_name));
 	return _publish(elements);
 }
 
-bool WeaverImagePublisher::is_published() const
-{
-	return resource_instance.is_valid() && resource_instance->published;
-}
-
 void WeaverImagePublisher::_bind_methods()
 {
-	ClassDB::bind_method(D_METHOD("publish", "rid"), &WeaverImagePublisher::publish);
+	ClassDB::bind_method(D_METHOD("publish", "rid", "format"), &WeaverImagePublisher::publish, DEFVAL(RD::DATA_FORMAT_MAX));
+	ClassDB::bind_method(D_METHOD("unpublish"), &WeaverImagePublisher::unpublish);
 	ClassDB::bind_method(D_METHOD("is_published"), &WeaverImagePublisher::is_published);
 }
 
@@ -384,36 +390,31 @@ Error WeaverBufferListPublisher::publish(const TypedArray<RID> &p_rids, const Pa
 	return _publish(elements);
 }
 
-bool WeaverBufferListPublisher::is_published() const
-{
-	return resource_instance.is_valid() && resource_instance->published;
-}
-
 void WeaverBufferListPublisher::_bind_methods()
 {
 	ClassDB::bind_method(D_METHOD("publish", "rids", "sizes", "lengths"), &WeaverBufferListPublisher::publish, DEFVAL(PackedInt64Array()));
+	ClassDB::bind_method(D_METHOD("unpublish"), &WeaverBufferListPublisher::unpublish);
 	ClassDB::bind_method(D_METHOD("is_published"), &WeaverBufferListPublisher::is_published);
 }
 
-Error WeaverImageListPublisher::publish(const TypedArray<RID> &p_rids)
+Error WeaverImageListPublisher::publish(const TypedArray<RID> &p_rids, const PackedInt32Array &p_formats)
 {
+	ERR_FAIL_COND_V_MSG(p_formats.size() > 1 && p_formats.size() != p_rids.size(), ERR_INVALID_PARAMETER, vformat("%s: publish() needs no formats, one for every image, or one per image (%d images, %d formats).", slot_name, p_rids.size(), p_formats.size()));
+
 	LocalVector<WeaverResourceElement> elements;
 	elements.resize(p_rids.size());
 	for (int i = 0; i < p_rids.size(); i++)
 	{
-		const Error err = _image_element(p_rids[i], elements[i]);
+		const RD::DataFormat format = p_formats.is_empty() ? RD::DATA_FORMAT_MAX : RD::DataFormat(p_formats[p_formats.size() == 1 ? 0 : i]);
+		const Error err = _image_element(p_rids[i], format, elements[i]);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("%s: image %d is invalid, the list was not published.", slot_name, i));
 	}
 	return _publish(elements);
 }
 
-bool WeaverImageListPublisher::is_published() const
-{
-	return resource_instance.is_valid() && resource_instance->published;
-}
-
 void WeaverImageListPublisher::_bind_methods()
 {
-	ClassDB::bind_method(D_METHOD("publish", "rids"), &WeaverImageListPublisher::publish);
+	ClassDB::bind_method(D_METHOD("publish", "rids", "formats"), &WeaverImageListPublisher::publish, DEFVAL(PackedInt32Array()));
+	ClassDB::bind_method(D_METHOD("unpublish"), &WeaverImageListPublisher::unpublish);
 	ClassDB::bind_method(D_METHOD("is_published"), &WeaverImageListPublisher::is_published);
 }

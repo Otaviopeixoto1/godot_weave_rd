@@ -11,6 +11,7 @@
 #include "src/resources/weaver_web_node.h"
 #include "src/resources/weaver_resource.h"
 #include "src/rendering/weaver_resource_handle.h"
+#include "src/rendering/native_nodes/weaver_sdf_capture.h"
 
 #include "src/rendering/weaver_render_context.h"
 #include "src/rendering/weaver_shader_reflection.h"
@@ -66,6 +67,8 @@ void initialize_godot_weave_rd_module(ModuleInitializationLevel p_level)
 		ClassDB::register_class<WeaverSpinner>();
 		ClassDB::register_class<WeaverViewAnchor>();
 		ClassDB::register_class<WeaverSpiderNest>();
+
+		ClassDB::register_class<WeaverSDFCapture>();
 
 #ifdef TOOLS_ENABLED
 		// Editor-only slot management. Registered at scene level so tools builds can use it from scripts and tests.

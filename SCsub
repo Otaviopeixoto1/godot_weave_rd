@@ -7,5 +7,6 @@ env.add_source_files(env.modules_sources, "src/*.cpp")
 env.add_source_files(env.modules_sources, "src/resources/*.cpp")
 env.add_source_files(env.modules_sources, "src/nodes/*.cpp")
 env.add_source_files(env.modules_sources, "src/rendering/*.cpp")
+env.add_source_files(env.modules_sources, "src/rendering/native_nodes/*.cpp")
 if env.editor_build:
     env.add_source_files(env.modules_sources, "src/editor/*.cpp")

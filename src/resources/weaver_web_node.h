@@ -186,9 +186,10 @@ private:
 	HashSet<StringName> creates_with_dependents;
 	LocalVector<SharedAlias> shared_aliases;
 	HashSet<String> reported; // Runtime messages that were already printed.
-	bool first_render = true;
+	bool first_render = true; // Until the first render that ran the hook.
 
 	bool _check_slots();
+	void _report_unpublished_creates();
 	void _report_once(const String &p_message, bool p_error);
 
 	bool enabled = true;
